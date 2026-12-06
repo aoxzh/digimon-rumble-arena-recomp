@@ -1,0 +1,17 @@
+cff-version: 1.2.0
+message: "If you reference Digimon Rumble Arena Recomp, please cite it as below."
+title: "Digimon Rumble Arena Recomp"
+abstract: "Open-source static MIPS R3000A-to-C recompilation and native Windows, Linux / Steam Deck, and Android port of Digimon Rumble Arena (SLUS-01404) and Digimon Tamers: Battle Evolution (SLPS-03357), covering the boot executable and all 13 A.VFS code overlays."
+authors:
+  - alias: aoxzh
+repository-code: "https://github.com/aoxzh/digimon-rumble-arena-recomp"
+license: Apache-2.0
+keywords:
+  - static-recompilation
+  - playstation
+  - ps1
+  - digimon-rumble-arena
+  - digimon-tamers-battle-evolution
+  - vulkan
+  - android
+  - steam-deck

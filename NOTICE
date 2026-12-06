@@ -1,0 +1,34 @@
+Digimon Rumble Arena Recomp
+Copyright 2026 aoxzh
+
+This repository's original source code (disc/VFS2/PBP extractor, 13-overlay AOT
+pipeline, desktop and Android launchers, build scripts, patches, tests, and
+documentation) is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+================================================================================
+Third-Party Components & Acknowledgements
+================================================================================
+
+This project builds on and gratefully acknowledges the following projects,
+which are fetched at build time (not vendored into this repository) and remain
+subject to their own respective licenses:
+
+1. psxrecomp (https://github.com/RetroPortingToolKit/psxrecomp)
+   Copyright (c) 2026 Matthew Stanley / RetroPortingToolKit contributors
+   License: PolyForm Noncommercial License 1.0.0
+   https://polyformproject.org/licenses/noncommercial/1.0.0
+   Note: Compiled runtime binaries and self-contained toolsets linking psxrecomp
+   are subject to psxrecomp's PolyForm Noncommercial License 1.0.0 terms.
+
+2. OpenBIOS (bundled via psxrecomp)
+   License: MIT License
+
+3. SDL3 (https://github.com/libsdl-org/SDL)
+   License: zlib License
+
+4. Digimon Rumble Arena / Digimon Tamers: Battle Evolution
+   This is an independent fan-made static recompilation project and is not
+   affiliated with, endorsed by, or sponsored by Bandai Namco Entertainment,
+   Toei Animation, Akiyoshi Hongo, Hudson Soft, or Sony Interactive
+   Entertainment. No game data, game code, disc images, or retail BIOS files are
+   distributed by this repository.

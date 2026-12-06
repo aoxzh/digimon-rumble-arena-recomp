@@ -1,0 +1,47 @@
+diff --git a/runtime/src/psx_keybinds.c b/runtime/src/psx_keybinds.c
+index 74019573..079df96f 100644
+--- a/runtime/src/psx_keybinds.c
++++ b/runtime/src/psx_keybinds.c
+@@ -13,6 +13,7 @@
+ #include <string.h>
+ #include <ctype.h>
+ #include <stddef.h>
++#include <sys/stat.h>
+ 
+ /* Mouse-button pseudo-scancodes. Values sit above SDL's keyboard scancode
+  * space (SDL_NUM_SCANCODES == 512), so they flow through the existing
+@@ -187,17 +188,31 @@ static void derive_ini_path(const char *exe_path) {
+     for (const char *p = exe_path; *p; p++)
+         if (*p == '/' || *p == '\\') slash = p;
+ 
+-    /* Heuristic: a path ending in a separator, or with no extension in the last
+-     * component, is treated as a directory; otherwise strip the file name. */
++    /* Heuristic: a path ending in a separator, or an existing directory
++     * (checked via stat), is treated as a directory; otherwise strip the file
++     * name so extensionless Linux binaries do not resolve to <exe>/keybinds.ini. */
+     size_t len = strlen(exe_path);
+     int ends_sep = (exe_path[len-1] == '/' || exe_path[len-1] == '\\');
+     const char *last = slash ? slash + 1 : exe_path;
+     int has_ext = strchr(last, '.') != NULL;
++    int is_dir = 0;
++    if (!ends_sep) {
++        struct stat st;
++        if (stat(exe_path, &st) == 0) {
++#ifdef _WIN32
++            is_dir = (st.st_mode & _S_IFDIR) != 0;
++#else
++            is_dir = S_ISDIR(st.st_mode);
++#endif
++        } else {
++            is_dir = !has_ext;
++        }
++    }
+ 
+     char dir[1024];
+     if (ends_sep) {
+         snprintf(dir, sizeof(dir), "%s", exe_path);
+-    } else if (!has_ext) {
++    } else if (is_dir) {
+         /* directory path without trailing sep */
+         snprintf(dir, sizeof(dir), "%s/", exe_path);
+     } else if (slash) {

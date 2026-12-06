@@ -1,0 +1,48 @@
+# Digimon Rumble Arena (USA, SLUS-01404) runtime configuration
+# Rendered by tools/dra_setup.py — paths are relative to the runtime working directory.
+
+[game]
+name = "DigimonRumbleArena"
+id = "SLUS-01404"
+players = 2
+exe = "disc/SLUS_014.04"
+disc = "{disc_cue}"
+load_address = "0x80010000"
+entry_pc = "0x8003DD50"
+text_size = "0x0010C800"
+stack_base = "0x801FFFF0"
+
+[prepare_disc]
+out_dir = "disc"
+bin_name = "Digimon Rumble Arena (USA).bin"
+cue_name = "Digimon Rumble Arena (USA).cue"
+boot_exe = "SLUS_014.04"
+
+[recompiler]
+seeds = "seeds/exe_seeds.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "Digimon Rumble Arena Recomp (USA)"
+memcard_dir = "saves"
+overlay_cache = false
+
+[audio]
+buffer_ms = {audio_buffer_ms}
+
+[video]
+renderer = "{renderer}"
+aspect_ratio = "{aspect_ratio}"
+supersample = {supersample}
+texture_filtering = "{texture_filtering}"
+anisotropic_filtering = {anisotropic_filtering}
+crt_filter = "{crt_filter}"
+window_width = {window_width}
+vsync = "{vsync}"
+geometry_correction = {geometry_correction}
+perspective_texturing = {perspective_texturing}
+
+[controller]
+default_mode = "{controller_mode}"
+p1_device = "auto"

@@ -1,0 +1,95 @@
+From 3426dde731fbe763f2aa19fc2713df848a1b4ad8 Mon Sep 17 00:00:00 2001
+From: aoxzh <aoxzh@users.noreply.github.com>
+Date: Sun, 18 Oct 2026 22:43:20 +0900
+Subject: [PATCH 3/4] perf(debug): default per-store debug hooks off on
+ Android; runtime toggle
+
+Every guest store paid a non-inlined call into debug_server.c (write trace / fingerprint / event ring) plus the per-block cycle observer -- ~10% of emulation CPU in battle profiling. Default off on Android (desktop keeps them for the tooling); the new debug_hooks command flips them at runtime and wtrace/record arming re-enables them automatically.
+---
+ runtime/src/debug_server.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/runtime/src/debug_server.c b/runtime/src/debug_server.c
+index 9da89e54..c2b2aef7 100644
+--- a/runtime/src/debug_server.c
++++ b/runtime/src/debug_server.c
+@@ -2674,6 +2674,18 @@ static inline void pc_probe_observe(uint32_t block_leader_phys)
+     }
+ }
+ 
++/* Per-guest-store debug hooks (write traces / fingerprints / event ring) and
++ * the per-block cycle observer are OFF by default on Android: each guest store
++ * paid a non-inlined call into debug_server.c (battle profiling: ~10% of
++ * emulation CPU). Desktop keeps them on for the test tooling; the debug-server
++ * "debug_hooks" command flips them at runtime, and arming rec/wtrace turns
++ * them back on automatically (see the arming sites). */
++#ifdef __ANDROID__
++int g_psx_debug_hooks = 0;
++#else
++int g_psx_debug_hooks = 1;
++#endif
++
+ /* Exported per-basic-block-leader cycle observer. Emitted by the recompiler at
+  * EVERY compiled block leader (under #ifndef PSX_NO_DEBUG_TOOLS, so prod builds
+  * emit nothing — zero overhead) so native's cycle observation matches Beetle's
+@@ -2686,6 +2698,7 @@ void debug_server_cyc_observe(uint32_t block_leader_phys) {
+     (void)block_leader_phys;
+     return;
+ #else
++    if (!g_psx_debug_hooks) return;   /* per-block hook: off on Android by default */
+     uint32_t phys = block_leader_phys & 0x1FFFFFFFu;
+     g_psx_last_block = phys;
+     if (s_fmv_quiet) return;
+@@ -5104,6 +5117,7 @@ static void handle_record_frame(int id, const char *json)
+     int f = json_get_int(json, "frame", -1);
+     s_rec_count = 0; s_rec_overflow = 0;
+     s_rec_frame = (f < 0) ? -1 : (int64_t)f;
++    if (s_rec_frame >= 0) g_psx_debug_hooks = 1;   /* arming re-enables the store hooks */
+     send_fmt("{\"id\":%d,\"ok\":true,\"armed_frame\":%lld,\"cur_frame\":%llu}",
+              id, (long long)s_rec_frame, (unsigned long long)s_frame_count);
+ }
+@@ -8145,6 +8159,17 @@ int debug_server_get_trigger_override(uint32_t *lt, uint32_t *rt)
+     return 1;
+ }
+ 
++/* {"cmd":"debug_hooks","on":0|1} — toggle the per-store/per-block debug hooks
++ * (write trace / fingerprint / event ring / cycle observer). Android defaults
++ * to off; the arming sites turn them back on. */
++static void handle_debug_hooks(int id, const char *json)
++{
++    int on = json_get_int(json, "on", -1);
++    if (on < 0) { send_err(id, "missing on"); return; }
++    g_psx_debug_hooks = on ? 1 : 0;
++    send_ok(id);
++}
++
+ static void handle_press(int id, const char *json)
+ {
+     int buttons = json_get_int(json, "buttons", -1);
+@@ -11515,6 +11540,7 @@ static void handle_wtrace_range(int id, const char *json)
+     s_wtrace_ranges[0].lo = lo;
+     s_wtrace_ranges[0].hi = hi;
+     s_wtrace_range_count = (lo != hi) ? 1 : 0;
++    if (s_wtrace_range_count) g_psx_debug_hooks = 1;   /* arming re-enables the store hooks */
+     send_fmt("{\"id\":%d,\"ok\":true,\"lo\":\"0x%08X\",\"hi\":\"0x%08X\"}",
+              id, lo, hi);
+ }
+@@ -11530,6 +11556,7 @@ static void handle_wtrace_add(int id, const char *json)
+     int slot = s_wtrace_range_count++;
+     s_wtrace_ranges[slot].lo = hex_to_u32(lo_str) & 0x1FFFFFFFu;
+     s_wtrace_ranges[slot].hi = hex_to_u32(hi_str) & 0x1FFFFFFFu;
++    g_psx_debug_hooks = 1;   /* arming re-enables the store hooks */
+     send_fmt("{\"id\":%d,\"ok\":true,\"slot\":%d,\"lo\":\"0x%08X\",\"hi\":\"0x%08X\"}",
+              id, slot, s_wtrace_ranges[slot].lo, s_wtrace_ranges[slot].hi);
+ }
+@@ -16088,6 +16115,7 @@ static const CmdEntry s_commands[] = {
+     { "mdec_trace_clear",  handle_mdec_trace_clear },
+     { "set_input",         handle_set_input },
+     { "press",             handle_press },
++    { "debug_hooks",       handle_debug_hooks },
+     { "pad_status",        handle_pad_status },
+     { "rewind_status",     handle_rewind_status },
+     { "clear_input",       handle_clear_input },
+-- 
+2.56.0.windows.4
+

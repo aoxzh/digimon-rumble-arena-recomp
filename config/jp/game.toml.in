@@ -1,0 +1,48 @@
+# Digimon Tamers: Battle Evolution (Japan, SLPS-03357) runtime configuration
+# Rendered by tools/dra_setup.py — paths are relative to the runtime working directory.
+
+[game]
+name = "DigimonRumbleArena"
+id = "SLPS-03357"
+players = 2
+exe = "disc/SLPS_033.57"
+disc = "{disc_cue}"
+load_address = "0x80010000"
+entry_pc = "0x8003DD74"
+text_size = "0x0010C800"
+stack_base = "0x801FFFF0"
+
+[prepare_disc]
+out_dir = "disc"
+bin_name = "DigimonTamers - Battle Evolution (Japan).bin"
+cue_name = "DigimonTamers - Battle Evolution (Japan).cue"
+boot_exe = "SLPS_033.57"
+
+[recompiler]
+seeds = "seeds/exe_seeds.txt"
+out_dir = "generated"
+strict = true
+
+[runtime]
+window_title = "Digimon Rumble Arena Recomp — Digimon Tamers: Battle Evolution (JP)"
+memcard_dir = "saves"
+overlay_cache = false
+
+[audio]
+buffer_ms = {audio_buffer_ms}
+
+[video]
+renderer = "{renderer}"
+aspect_ratio = "{aspect_ratio}"
+supersample = {supersample}
+texture_filtering = "{texture_filtering}"
+anisotropic_filtering = {anisotropic_filtering}
+crt_filter = "{crt_filter}"
+window_width = {window_width}
+vsync = "{vsync}"
+geometry_correction = {geometry_correction}
+perspective_texturing = {perspective_texturing}
+
+[controller]
+default_mode = "{controller_mode}"
+p1_device = "auto"

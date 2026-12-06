@@ -1,0 +1,228 @@
+From 1ddb674932639fd84168fa0191cf166c55d9b1cc Mon Sep 17 00:00:00 2001
+From: aoxzh <aoxzh@users.noreply.github.com>
+Date: Sun, 18 Oct 2026 22:43:20 +0900
+Subject: [PATCH 1/4] perf(vulkan): recycle work command buffers; persistent
+ textured pass
+
+Work CBs: allocate an 8-slot ring once, reset per CB before re-recording (pool gains RESET_COMMAND_BUFFER; drop the bulk RELEASE_RESOURCES reset that never reclaimed). The old allocate-fresh-per-flush scheme pinned ~64 KB of Mali host-side command storage per CB and leaked it: device-measured scudo 0x11000 regions +712/60s, RSS into the GB range, frame time 82-86 ms and rising at the memory-card dialog; with the ring: +0/180s, 44.6-46.7 ms stable. Persistent textured pass: consecutive tex flushes share one pass per frame (~80 flushes/frame in battle; each begin/end ~2 ms host CPU on the Mali blob); any layout change or geo/wide/blit pass closes it first. Android: declare IDENTITY pre-transform when the surface supports it (portrait-native panels were composed 90-degrees rotated).
+---
+ runtime/src/gpu_vk_renderer.c | 114 ++++++++++++++++++++++++++++------
+ 1 file changed, 95 insertions(+), 19 deletions(-)
+
+diff --git a/runtime/src/gpu_vk_renderer.c b/runtime/src/gpu_vk_renderer.c
+index 760b52f8..d1ab77cf 100644
+--- a/runtime/src/gpu_vk_renderer.c
++++ b/runtime/src/gpu_vk_renderer.c
+@@ -587,21 +587,47 @@ static uint32_t find_mem_type(uint32_t type_bits, VkMemoryPropertyFlags want) {
+ }
+ 
+ static void vk_gpu_sync_internal(void);   /* drain queue + reclaim work pool/staging */
++static void tex_pass_close(void);         /* end the persistent textured pass (below) */
+ 
+ /* Coalesce work operations into one command buffer per sync interval. This
+  * preserves recording order while removing a queue submission per small GPU
+  * operation. */
+ static VkCommandBuffer s_work_cb;
+ 
++/* Work CBs are recycled round-robin from a small fixed ring. The previous
++ * allocate-fresh-per-flush scheme pinned driver host memory on the Mali blob:
++ * each freshly allocated CB kept ~64 KB of the driver's command-stream host
++ * storage, and the bulk pool reset (even with RELEASE_RESOURCES) never freed
++ * it. One fresh CB per frame => ~50 MB/min leaked, RSS climbed into the GB
++ * range and frame time doubled after minutes of play (device-measured).
++ * Recycling bounds the number of live CBs — and therefore the driver's
++ * per-CB allocations — permanently. */
++#define WORK_CB_RING 8
++static VkCommandBuffer s_work_ring[WORK_CB_RING];
++static int s_work_ring_n;      /* allocated slots (lazy, once) */
++static int s_work_ring_next;   /* round-robin cursor */
++static int s_work_inflight;    /* submissions since the last queue-idle wait */
++
+ static VkCommandBuffer begin_oneshot(void) {
+     s_perf_cur.oneshots++;
+     if (s_work_cb) return s_work_cb;
+-    VkCommandBufferAllocateInfo ai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
+-    ai.commandPool = s_work_pool;
+-    ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+-    ai.commandBufferCount = 1;
+-    VkCommandBuffer cb;
+-    if (p_vkAllocateCommandBuffers(s_dev, &ai, &cb) != VK_SUCCESS) return VK_NULL_HANDLE;
++    if (!s_work_ring_n) {
++        VkCommandBufferAllocateInfo ai = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO };
++        ai.commandPool = s_work_pool;
++        ai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
++        ai.commandBufferCount = WORK_CB_RING;
++        if (p_vkAllocateCommandBuffers(s_dev, &ai, s_work_ring) != VK_SUCCESS) return VK_NULL_HANDLE;
++        s_work_ring_n = WORK_CB_RING;
++    }
++    if (s_work_inflight >= s_work_ring_n) {
++        /* Every slot may still be executing: drain before reuse. Steady state
++         * never reaches this (the per-frame sync waits for idle first). */
++        p_vkQueueWaitIdle(s_queue);
++        s_work_inflight = 0;
++    }
++    VkCommandBuffer cb = s_work_ring[s_work_ring_next];
++    s_work_ring_next = (s_work_ring_next + 1) % s_work_ring_n;
++    p_vkResetCommandBuffer(cb, 0);
+     VkCommandBufferBeginInfo bi = { VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO };
+     bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+     p_vkBeginCommandBuffer(cb, &bi);
+@@ -622,6 +648,7 @@ static void flush_work(void) {
+     si.commandBufferCount = 1;
+     si.pCommandBuffers = &s_work_cb;
+     p_vkQueueSubmit(s_queue, 1, &si, VK_NULL_HANDLE);
++    s_work_inflight++;
+     s_perf_cur.submits++;
+     s_work_cb = VK_NULL_HANDLE;
+ }
+@@ -638,15 +665,17 @@ static void defer_staging(VkBuffer buf, VkDeviceMemory mem) {
+  * The single sync point for the deferred-submit model. */
+ static void vk_gpu_sync_internal(void) {
+     s_perf_cur.syncs++;
++    tex_pass_close();   /* the work CB must not end with a render pass open */
+     flush_work();
+     if (s_work_pending) {
+         uint64_t wait_start = SDL_GetPerformanceCounter();
+         p_vkQueueWaitIdle(s_queue);
+         s_perf_cur.wait_us += perf_elapsed_us(wait_start);
+-        /* RELEASE_RESOURCES so the per-op command buffers allocated since the
+-         * last sync are actually freed (a plain reset only recycles them, and
+-         * begin_oneshot always allocates fresh -> unbounded growth). */
+-        p_vkResetCommandPool(s_dev, s_work_pool, VK_COMMAND_POOL_RESET_RELEASE_RESOURCES_BIT);
++        /* Queue idle: every ring slot is reusable again. The CBs are reset in
++         * begin_oneshot before re-recording, so no pool reset is needed here;
++         * the old RELEASE_RESOURCES bulk reset did not actually reclaim the
++         * Mali driver's per-CB host chunks. */
++        s_work_inflight = 0;
+         s_work_pending = 0;
+     }
+     for (int i = 0; i < s_pending_n; i++) {
+@@ -708,10 +737,30 @@ static void layout_access(VkImageLayout l, VkAccessFlags *acc, VkPipelineStageFl
+     }
+ }
+ 
++/* Persistent textured render pass: consecutive tex batch flushes share ONE
++ * vkCmdBeginRenderPass..End pair (one per frame instead of one per flush).
++ * Battles issue ~80 flushes/frame and each begin/end costs the Mali blob
++ * ~2ms of host CPU on this SoC. The canonical VRAM/DS framebuffer stays the
++ * same across flushes; WIDTH/HEIGHT/dynamic state are re-set per flush. Any
++ * op that needs a different image layout closes the pass first (img_to hook);
++ * begin_geo_pass()/wide_pass_begin() and vk_gpu_sync_internal() close it
++ * explicitly (the latter because flush_work() must end the CB). */
++static int s_tex_pass_open = 0;
++static VkCommandBuffer s_tex_pass_cb = VK_NULL_HANDLE;
++static void tex_pass_close(void) {
++    if (!s_tex_pass_open) return;
++    p_vkCmdEndRenderPass(s_tex_pass_cb);
++    s_tex_pass_open = 0;
++    s_tex_pass_cb = VK_NULL_HANDLE;
++}
++
+ /* Transition an arbitrary color-aspect image to `want` on cb, tracking layout
+  * through *cur. */
+ static void img_to(VkCommandBuffer cb, VkImage img, VkImageLayout *cur, VkImageLayout want) {
+     if (*cur == want) return;
++    /* A layout transition can never happen inside an open render pass: close
++     * the persistent textured pass first (see s_tex_pass_open above). */
++    tex_pass_close();
+     VkAccessFlags sa, da; VkPipelineStageFlags ss, ds;
+     layout_access(*cur, &sa, &ss);
+     layout_access(want, &da, &ds);
+@@ -881,7 +930,22 @@ static int create_swapchain(void) {
+     ci.imageArrayLayers = 1;
+     ci.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+     ci.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+-    ci.preTransform = caps.currentTransform;
++    /* Pre-rotation contract: preTransform declares the rotation the app has
++     * ALREADY applied to its rendered image relative to the presentation
++     * engine's natural orientation. This renderer always draws in the window's
++     * (app) orientation, so the honest value is IDENTITY — the presentation
++     * engine then rotates during composition when the panel's natural
++     * orientation differs from the window orientation (Android handhelds with
++     * portrait-native panels, foldables, tablets). Declaring currentTransform
++     * (the old behaviour) told the compositor the content was already rotated
++     * and produced a 90°-rotated output on those devices. Desktops always
++     * report IDENTITY, so this is a no-op there. */
++    VkSurfaceTransformFlagBitsKHR pre_transform = caps.currentTransform;
++#if defined(__ANDROID__)
++    if (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR)
++        pre_transform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR;
++#endif
++    ci.preTransform = pre_transform;
+     ci.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+     ci.presentMode = choose_present_mode();
+     ci.clipped = VK_TRUE;
+@@ -1410,9 +1474,11 @@ int vk_renderer_init_context(SDL_Window *win) {
+     pi.queueFamilyIndex = s_qfam;
+     if (p_vkCreateCommandPool(s_dev, &pi, NULL, &s_cmd_pool) != VK_SUCCESS)
+         return vk_die("vkCreateCommandPool failed");
+-    /* Work pool for one-shot ops, bulk-reset at gpu_sync (TRANSIENT: short-lived
+-     * CBs). */
+-    pi.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
++    /* Work pool for one-shot ops: a small fixed ring of transient CBs, reset
++     * individually before reuse (begin_oneshot). RESET_COMMAND_BUFFER makes
++     * vkResetCommandBuffer legal on pool-allocated CBs. */
++    pi.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT
++             | VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+     if (p_vkCreateCommandPool(s_dev, &pi, NULL, &s_work_pool) != VK_SUCCESS)
+         return vk_die("vkCreateCommandPool(work) failed");
+ 
+@@ -2216,6 +2282,11 @@ static void begin_geo_pass(VkCommandBuffer cb) {
+      * produce mask-bit flicker elsewhere). A self-barrier on the stencil
+      * aspect (late-tests write -> early-tests read|write) makes prior stencil
+      * writes visible before this pass's tests, per submission order. */
++    /* Cross-submit ordering: a geometry/blit pass may start while the
++     * persistent textured pass is still open — close it first (its draws are
++     * already recorded; this also emits the colour self-barrier below after
++     * the pass, where barriers are legal). */
++    tex_pass_close();
+     VkImageMemoryBarrier db = { VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER };
+     db.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+     db.newLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+@@ -2869,6 +2940,7 @@ static int wide_surf_for(int base_x) {
+ static void wide_pass_begin(VkCommandBuffer cb) {
+     int i = s_wide_cur, S = s_scale;
+     s_perf_cur.wide_passes++;
++    tex_pass_close();   /* never begin a pass inside another one */
+     img_to(cb, s_wide_img[i], &s_wide_layout[i], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+     /* Stencil self-barrier for the WIDE DS image (same hazard class as
+      * begin_geo_pass covers for the canonical DS across one-shot submits). */
+@@ -3134,9 +3206,14 @@ static void flush_tex_batch(void) {
+     s_tbase += n; s_tcount = 0;   /* consumed region stays untouched until gpu_sync */
+     int semi = s_tb_semi, blend = (semi < 0) ? 0 : (semi + 1);
+     VkCommandBuffer cb = begin_oneshot();
+-    img_to(cb, s_raw_img, &s_raw_layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+-    vram_to(cb, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+-    begin_geo_pass(cb);
++    if (!s_tex_pass_open) {
++        tex_pass_close();   /* paranoia: never nest passes */
++        img_to(cb, s_raw_img, &s_raw_layout, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
++        vram_to(cb, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
++        begin_geo_pass(cb);
++        s_tex_pass_open = 1;
++        s_tex_pass_cb = cb;
++    }
+     set_vp_scissor(cb);
+     p_vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, s_pl_tex, 0, 1, &s_ds_tex, 0, NULL);
+     VkDeviceSize off = 0;
+@@ -3176,8 +3253,8 @@ static void flush_tex_batch(void) {
+         p_vkCmdPushConstants(cb, s_pl_tex, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof tp, &tp);
+         p_vkCmdDraw(cb, n, 1, base, 0);
+     }
+-    p_vkCmdEndRenderPass(cb);
+     if (s_wide_cur >= 0) {                 /* native-wide mirror pass (same CB) */
++        tex_pass_close();                  /* canonical pass ends before the wide one */
+         wide_pass_begin(cb);
+         tp.xoff = (float)wide_dx(); tp.xhalf = (float)s_wide_w / 2.0f;
+         if (semi < 0) {
+@@ -3201,7 +3278,6 @@ static void flush_tex_batch(void) {
+         }
+         p_vkCmdEndRenderPass(cb);
+     }
+-    vram_to(cb, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
+     end_oneshot(cb);
+     s_gpu_dirty = 1;
+ }
+-- 
+2.56.0.windows.4
+

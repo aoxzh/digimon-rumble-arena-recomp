@@ -1,0 +1,166 @@
+From 976d0586286fae9ddc6772ee759f94bbdacdc369 Mon Sep 17 00:00:00 2001
+From: aoxzh <aoxzh@users.noreply.github.com>
+Date: Sun, 18 Oct 2026 22:43:20 +0900
+Subject: [PATCH 4/4] feat(android): on-screen virtual pad folded into port 0
+
+psx_virtual_pad_poll() feeds an active-high button/axis word from the Java overlay (VirtualPadView -> 64-bit atomic); merge into the active-low PSX word is an AND with the complement. A displaced virtual stick drives the analog axes in analog frames and folds to D-pad bits in digital frames (0x30 threshold); the pad-present gate keeps port 0 connected while the overlay is live.
+---
+ runtime/include/psx_virtual_pad.h | 54 +++++++++++++++++++++++++++++++
+ runtime/src/main.cpp              | 47 +++++++++++++++++++++++++--
+ 2 files changed, 99 insertions(+), 2 deletions(-)
+ create mode 100644 runtime/include/psx_virtual_pad.h
+
+diff --git a/runtime/include/psx_virtual_pad.h b/runtime/include/psx_virtual_pad.h
+new file mode 100644
+index 00000000..544e8e02
+--- /dev/null
++++ b/runtime/include/psx_virtual_pad.h
+@@ -0,0 +1,66 @@
++/*
++ * psx_virtual_pad.h — Android on-screen (virtual) gamepad feed. The Java
++ * overlay publishes pressed state through the JNI glue in
++ * android/virtual_pad_jni.c; the pad capture path in main.cpp folds it into
++ * port 0 like any other local source. Buttons are ACTIVE-HIGH here — the
++ * merge into the active-low PSX pad word is `word &= ~buttons`.
++ */
++#ifndef PSX_VIRTUAL_PAD_H
++#define PSX_VIRTUAL_PAD_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++/* Bit values mirror the standard SIO pad layout (see psx_keybinds.c). */
++#define PSX_VP_SELECT   0x0001u
++#define PSX_VP_L3       0x0002u
++#define PSX_VP_R3       0x0004u
++#define PSX_VP_START    0x0008u
++#define PSX_VP_UP       0x0010u
++#define PSX_VP_RIGHT    0x0020u
++#define PSX_VP_DOWN     0x0040u
++#define PSX_VP_LEFT     0x0080u
++#define PSX_VP_L2       0x0100u
++#define PSX_VP_R2       0x0200u
++#define PSX_VP_L1       0x0400u
++#define PSX_VP_R1       0x0800u
++#define PSX_VP_TRIANGLE 0x1000u
++#define PSX_VP_CIRCLE   0x2000u
++#define PSX_VP_CROSS    0x4000u
++#define PSX_VP_SQUARE   0x8000u
++
++typedef struct PsxVirtualPad {
++    uint16_t buttons;      /* active-high pressed set */
++    uint8_t  lx, ly;       /* left stick, 0x80 centre */
++    bool     stick_active; /* stick displaced past its deadzone */
++} PsxVirtualPad;
++
++/* Press latch: taps that go down+up between two frame polls are merged into
++ * the next poll (consume=1, the real seat capture) or merely observed
++ * (consume=0, the same frame's host-view probe). */
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++#ifdef __ANDROID__
++void psx_virtual_pad_submit(uint16_t buttons, int lx, int ly, int stick_active);
++void psx_virtual_pad_set_live(int live);
++bool psx_virtual_pad_active(void);
++bool psx_virtual_pad_poll(PsxVirtualPad* out, int consume);
++#else
++static inline void psx_virtual_pad_submit(uint16_t buttons, int lx, int ly, int stick_active) {
++    (void)buttons; (void)lx; (void)ly; (void)stick_active;
++}
++static inline void psx_virtual_pad_set_live(int live) { (void)live; }
++static inline bool psx_virtual_pad_active(void) { return false; }
++static inline bool psx_virtual_pad_poll(PsxVirtualPad* out, int consume) {
++    (void)out; (void)consume;
++    return false;
++}
++#endif
++
++#ifdef __cplusplus
++}
++#endif
++
++#endif /* PSX_VIRTUAL_PAD_H */
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index 75d6e220..2b736152 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -72,6 +72,13 @@ extern "C" void psx_event_step_conservative_env_init(void);
+ #define PSX_MAX_PLAYERS 2
+ #endif
+ #include "psx_netplay.h"
++#include "psx_virtual_pad.h" /* Android on-screen pad feed (JNI bridge) */
++#if defined(__ANDROID__)
++#include <android/log.h>
++#define VP_LOG(...) __android_log_print(ANDROID_LOG_INFO, "VPad", __VA_ARGS__)
++#else
++#define VP_LOG(...) do {} while (0)
++#endif
+ #include "psx_stick.h"       /* radial SDL-stick -> DualShock response transform */
+ #include "psx_trigger.h"     /* continuous SDL trigger -> 0..255 magnitude */
+ #include "mod_pad_transform.h"
+@@ -5383,7 +5390,10 @@ static int assert_sio_pad_profile(int s, bool dev_here) {
+     const int mode = effective_player_mode_for_sio(p, s);
+     const ModControllerPresentationPolicy& policy = g_mod_controller_policy[s];
+     const int boot_mode = policy.callback ? policy.initial_mode : mode;
+-    sio_set_pad_connected(s, (p.kind != 0 || dev_here) ? 1 : 0);
++    sio_set_pad_connected(s, (p.kind != 0 || dev_here ||
++                              (s == 0 && psx_virtual_pad_active())) ? 1 : 0);
++    VP_LOG("assert_sio s=%d kind=%d live=%d", s, p.kind,
++           s == 0 ? (int)psx_virtual_pad_active() : -1);
+     /* DIGITAL mode == a plain digital controller that ignores the DualShock
+      * config-mode commands (real SCPH-1080 behaviour); ANALOG or an
+      * explicitly config-capable mod policy == a config-capable DualShock.
+@@ -6190,7 +6200,8 @@ static int capture_pad_slot_view(int s, PsxNetPad* out, bool guarded,
+     /* Opt-in dev merge: P1 is driven by the keyboard AND every connected
+      * controller (PSX_DEV_INPUT=1). Default is strict per-slot routing. */
+     const bool dev_here = (dev_any_input_enabled() && s == 0);
+-    if (p.kind == 0 && !dev_here) return 0;  /* no device in this port */
++    if (p.kind == 0 && !dev_here && !psx_virtual_pad_active())
++        return 0;  /* no device in this port */
+ 
+     /* Resolve the pad type this frame FIRST — the effective analog/digital
+      * state gates how the left stick is read for BOTH the button word and the
+@@ -6270,6 +6281,38 @@ static int capture_pad_slot_view(int s, PsxNetPad* out, bool guarded,
+         st[0] = st[1] = st[2] = st[3] = 0x80;
+     }
+ 
++    /* Android on-screen pad: fold the overlay feed into port 0. The virtual
++     * word is active-high, so the merge into the active-low PSX word is an
++     * AND with the complement. A displaced virtual stick drives the analog
++     * axes in analog frames and folds to D-pad bits in digital frames — the
++     * same contract as the SDL stick->D-pad fold above. 0x30 is ~25%
++     * deflection, the fold threshold. */
++    if (s == 0) {
++        PsxVirtualPad vp;
++        if (psx_virtual_pad_poll(&vp, !host_view)) {
++            static uint16_t prev_vbtn;
++            uint16_t vbtn = vp.buttons;
++            if (vp.stick_active) {
++                const int vdx = (int)vp.lx - 0x80, vdy = (int)vp.ly - 0x80;
++                if (eff_analog) {
++                    st[0] = vp.lx;
++                    st[1] = vp.ly;
++                } else {
++                    if (vdy < -0x30) vbtn |= PSX_VP_UP;
++                    if (vdy >  0x30) vbtn |= PSX_VP_DOWN;
++                    if (vdx >  0x30) vbtn |= PSX_VP_RIGHT;
++                    if (vdx < -0x30) vbtn |= PSX_VP_LEFT;
++                }
++            }
++            if (vbtn != prev_vbtn) {
++                VP_LOG("capture merge kind=%d btn=%04x->%04x analog=%d",
++                       p.kind, (unsigned)prev_vbtn, (unsigned)vbtn, eff_analog);
++                prev_vbtn = vbtn;
++            }
++            btn &= (uint16_t)~vbtn;
++        }
++    }
++
+     out->buttons = btn;
+     out->lx = st[0]; out->ly = st[1]; out->rx = st[2]; out->ry = st[3];
+     out->analog = (uint8_t)frame_type;
+-- 
+2.56.0.windows.4
+

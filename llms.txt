@@ -1,0 +1,25 @@
+# Digimon Rumble Arena Recomp
+
+> Native static recompilation of Digimon Rumble Arena (PS1, USA SLUS-01404) and Digimon Tamers: Battle Evolution (PS1, Japan SLPS-03357) for Windows x64, Linux / Steam Deck x86-64, and Android ARM64.
+
+## Key Facts
+- Repository: https://github.com/aoxzh/digimon-rumble-arena-recomp
+- Author: aoxzh (https://x.com/aoxzh)
+- License: Apache-2.0 for repository source; builds against RetroPortingToolKit/psxrecomp (PolyForm Noncommercial 1.0.0), OpenBIOS (MIT), and SDL3 (zlib).
+- Zero copyrighted game files, ROMs, generated C, or retail BIOS dumps are distributed.
+- Supported game versions:
+  - Japan: Digimon Tamers: Battle Evolution (SLPS-03357, EXE SHA-1 6db2c1b5a9fbe9f1a9ac1145fb115cdc775463fb)
+  - USA: Digimon Rumble Arena (SLUS-01404, EXE SHA-1 179a3f7ae84762f9f60dc1ba97994eb7e673582e)
+- Supported input disc formats: BIN+CUE, ISO, unencrypted PSX2PSP EBOOT.PBP (PSISOIMG0000).
+- Static AOT coverage: Boot EXE + all 13 A.VFS (VFS2/ZP00+zlib) code overlays (`movie.bin`, `title.bin`, `game.bin`, `st00.bin`..`st09.bin`) statically recompiled and linked directly into the native executable and Android shared library (0 unsupported instructions).
+- Platforms: Windows 10/11 x64, Linux x86-64 (Ubuntu 22.04+ / SteamOS / Steam Deck), Android 10+ ARM64 (Vulkan + VirtualPadView touch controller).
+
+## Core Entry Points
+- `tools/dra_disc.py`: Disc/ISO9660/PBP/VFS2/ZP00 extractor + MIPS seed scanner + 13-overlay AOT manifest generator.
+- `tools/dra_fetch_framework.py`: Fetches pinned psxrecomp and applies patches from `patches/psxrecomp/`.
+- `tools/dra_setup.py`: End-to-end setup, build, play, zero-game-data release packager, and USB Android phone push.
+- `tools/dra_launcher.py`: Multilingual (EN/ZH/JA) gamepad-navigable Tkinter desktop launcher.
+- `android/build_apk.py`: Cross-platform zero-game-data release APK builder and personal dev-push APK builder.
+- `docs/OVERLAYS.md`: Technical documentation of the A.VFS VFS2/ZP00 container and 13-overlay static AOT pipeline.
+- `docs/BUILD.md`: Manual build instructions for Windows, Linux, and Android.
+- `docs/LICENSING.md`: Full licensing and third-party attribution breakdown.

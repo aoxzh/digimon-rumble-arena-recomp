@@ -1,0 +1,48 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Digimon Rumble Arena",
+  "wikidata": "Q2568519",
+  "system": "PS1",
+  "type": "recomp",
+  "original": [
+    {
+      "region": "Japan",
+      "serial": "SLPS-03357",
+      "sha1": "6db2c1b5a9fbe9f1a9ac1145fb115cdc775463fb"
+    },
+    {
+      "region": "USA",
+      "serial": "SLUS-01404",
+      "sha1": "179a3f7ae84762f9f60dc1ba97994eb7e673582e"
+    }
+  ],
+  "project": "Digimon Rumble Arena Recomp",
+  "status": "playable",
+  "targets": [
+    "Windows",
+    "Linux",
+    "Steam Deck",
+    "Android"
+  ],
+  "toolchain": "psxrecomp",
+  "approach": "Static MIPS R3000A-to-C recompilation of the boot EXE and all 13 A.VFS code overlays (movie, title, game, st00-st09) into native x86-64 and ARM64 binaries for Windows, Linux / Steam Deck, and Android with Vulkan/OpenGL rendering and zero emulator.",
+  "maintainers": [
+    {
+      "name": "aoxzh",
+      "link": "https://github.com/aoxzh"
+    }
+  ],
+  "tags": [
+    "recomp",
+    "static-recompilation",
+    "ps1",
+    "psx",
+    "digimon",
+    "digimon-rumble-arena",
+    "digimon-tamers-battle-evolution",
+    "vulkan",
+    "android",
+    "steam-deck"
+  ],
+  "notes": "Supports both Japan (SLPS-03357, Digimon Tamers: Battle Evolution) and USA (SLUS-01404, Digimon Rumble Arena) discs (BIN/CUE, ISO, and unencrypted PSX2PSP PBP). Bring your own disc; zero game data is included."
+}

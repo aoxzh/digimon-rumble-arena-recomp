@@ -1,0 +1,59 @@
+# Game data, discs, BIOS dumps, saves (NEVER commit copyrighted game files)
+disc/
+saves/
+*.bin
+*.BIN
+*.cue
+*.CUE
+*.iso
+*.ISO
+*.pbp
+*.PBP
+*.chd
+*.CHD
+*.mcd
+*.MCD
+*.srm
+
+# Recompiled C generated from the player's disc (NEVER commit)
+generated/
+overlay_captures*.json
+*.ranges
+
+# Fetched third-party framework & toolsets
+third_party/
+toolset/
+android-toolset/
+
+# Build & packaging outputs
+build/
+build-*/
+dist/
+private/
+cache/
+logs/
+screenshots/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.zip
+*.tar.gz
+*.tar.zst
+*.sha256
+
+# Runtime user config
+game.toml
+input.ini
+keybinds.ini
+settings.toml
+launcher_config.json
+psx_last_run_report.json
+
+# Python / IDE / OS
+__pycache__/
+*.pyc
+.venv*/
+.DS_Store
+Thumbs.db
+*.swp
