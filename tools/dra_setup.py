@@ -398,9 +398,12 @@ FORBIDDEN_PACKAGE_PREFIXES = ("generated/", "disc/", "saves/", "private/", "dist
 
 def _verify_clean_archive_member(arcname: str) -> None:
     norm = arcname.replace("\\", "/").lstrip("/")
-    # Never allow game-generated C or disc images anywhere in the archive
+    # Never allow game-generated C or capture JSON dumps anywhere in the archive
     low = norm.lower()
-    if any(tok in low for tok in ("slps_", "slus_", "overlays_static", "overlay_captures")):
+    fname = Path(low).name
+    if fname.startswith(("slps_", "slus_", "overlays_static")) or (
+        "overlay_captures" in fname and fname.endswith(".json")
+    ):
         raise RuntimeError(f"Refusing to package game-derived file: {arcname}")
     # MIT OpenBIOS & Rabbitizer enum headers inside toolset/psxrecomp/ are clean-room third-party code
     is_clean_toolset_gen = (

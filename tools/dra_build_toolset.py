@@ -50,7 +50,10 @@ def stage_patched_psxrecomp(dst: Path) -> None:
             shutil.copytree(
                 src,
                 dst / rel,
-                ignore=shutil.ignore_patterns("__pycache__", "*.pyc", ".git", "tests", "*.mcd", "*.cue", "*.iso"),
+                ignore=shutil.ignore_patterns(
+                    "__pycache__", "*.pyc", ".git", "tests", "cycle_testrom",
+                    "*.mcd", "*.cue", "*.iso", "*.pbp", "*.chd",
+                ),
             )
     # Include only config_loader / ps1_exe_parser headers+sources used by runtime.cmake
     rc_dst = dst / "recompiler"
