@@ -31,12 +31,31 @@ class TestLauncherConfig(unittest.TestCase):
             self.assertEqual(c2["language"], "zh")
 
     def test_render_game_toml_both_regions(self):
-        c = dict(cfg_mod.DEFAULTS, renderer="vulkan", supersample=2.0, vsync="on")
+        c = dict(
+            cfg_mod.DEFAULTS,
+            renderer="opengl",
+            supersample=3.0,
+            vsync="on",
+            antialiasing_mode="fxaa_hq",
+            crt_filter="trinitron",
+            scanlines=True,
+            scanline_strength=0.65,
+            pgxp_depth_buffer=True,
+            controller_mode="analog",
+            deadzone=4915,
+        )
         jp = cfg_mod.render_game_toml(c, "jp", "disc/jp.cue", root=ROOT)
         us = cfg_mod.render_game_toml(c, "us", "disc/us.cue", root=ROOT)
         self.assertIn('id = "SLPS-03357"', jp)
         self.assertIn('vsync = "on"', jp)
-        self.assertIn("supersample = 2.0", jp)
+        self.assertIn("supersample = 3.0", jp)
+        self.assertIn('antialiasing_mode = "fxaa_hq"', jp)
+        self.assertIn('crt_filter = "trinitron"', jp)
+        self.assertIn("scanlines = true", jp)
+        self.assertIn("scanline_strength = 0.65", jp)
+        self.assertIn("pgxp_depth_buffer = true", jp)
+        self.assertIn('default_mode = "analog"', jp)
+        self.assertIn("deadzone = 4915", jp)
         self.assertIn('id = "SLUS-01404"', us)
         self.assertIn('entry_pc = "0x8003DD50"', us)
 

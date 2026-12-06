@@ -115,6 +115,20 @@ def find_ndk_clang(ndk: Path) -> Path:
     raise SystemExit(f"aarch64-linux-android29-clang not found under {prebuilt}")
 
 
+def find_ndk_glslc(ndk: Path) -> Optional[Path]:
+    st = ndk / "shader-tools"
+    if st.is_dir():
+        for host_dir in st.iterdir():
+            if not host_dir.is_dir():
+                continue
+            for name in ("glslc.exe", "glslc"):
+                p = host_dir / name
+                if p.is_file():
+                    return p
+    w = shutil.which("glslc")
+    return Path(w) if w else None
+
+
 def version_code_from_str(ver: str) -> int:
     m = re.match(r"v?(\d+)\.(\d+)\.(\d+)", ver)
     if not m:
@@ -152,12 +166,13 @@ def main() -> int:
     ap.add_argument("--mode", choices=("release", "dev-push"), default="release")
     ap.add_argument("--sdk", default=None)
     ap.add_argument("--ndk", default=None)
-    ap.add_argument("--version", default="v0.1.0")
+    ap.add_argument("--version", default="v0.2.0")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--keystore", type=Path, default=None)
     ap.add_argument("--ks-pass", default="pass:android")
     ap.add_argument("--ks-alias", default="dra")
     ap.add_argument("--disc", type=Path, default=None, help="Required for --mode dev-push")
+    ap.add_argument("--generated-dir", type=Path, default=None, help="Optional pre-generated C dir for dev-push")
     ap.add_argument("--data-dir", type=Path, default=None)
     args = ap.parse_args()
 
@@ -189,25 +204,34 @@ def main() -> int:
         probe = probe_disc(args.disc)
         d = args.data_dir or (ROOT / "user_data")
         # Ensure generated C + 13 static overlays exist for this region
-        gen_dir = d / "work" / f"generated-{probe.region.code}"
+        gen_dir = args.generated_dir or (d / "work" / f"generated-{probe.region.code}")
         if not (gen_dir / "overlays_static.c").is_file():
             setup_game(args.disc, data_dir=d)
         abuild = d / "work" / f"build-android-{probe.region.code}"
         psx_dir = ROOT / "third_party" / "psxrecomp"
-        run([
+        cmake_args = [
             "cmake", "-S", str(ROOT), "-B", str(abuild), "-G", "Ninja",
             "-DCMAKE_BUILD_TYPE=Release",
             f"-DCMAKE_TOOLCHAIN_FILE={ndk / 'build/cmake/android.toolchain.cmake'}",
             "-DANDROID_ABI=arm64-v8a",
             "-DANDROID_PLATFORM=android-29",
             "-DPSX_DEBUG_TOOLS=OFF",
+            "-DPSX_ENABLE_VULKAN=ON",
             f"-DPSXRECOMP_ROOT={psx_dir}",
             f"-DDRA_REGION={probe.region.code}",
             f"-DDRA_GENERATED_DIR={gen_dir.as_posix()}",
-        ])
+        ]
+        glslc = find_ndk_glslc(ndk)
+        if glslc:
+            cmake_args.append(f"-DGLSLC_EXE={glslc.as_posix()}")
+        run(cmake_args)
         run(["cmake", "--build", str(abuild), "--target", "psx-runtime", "--parallel"])
         so = abuild / "libDigimonRumbleArena.so"
         shutil.copy2(so, stage / "lib" / "arm64-v8a" / "libDigimonRumbleArena.so")
+        # Stage any companion shared libraries (e.g. libSDL3.so, libc++_shared.so)
+        for extra_so in sorted(abuild.rglob("*.so")):
+            if extra_so.name in ("libSDL3.so", "libc++_shared.so"):
+                shutil.copy2(extra_so, stage / "lib" / "arm64-v8a" / extra_so.name)
 
     # 4. Patch AndroidManifest.xml versionCode/versionName
     manifest_text = (ANDROID_DIR / "AndroidManifest.xml").read_text(encoding="utf-8")
@@ -219,6 +243,9 @@ def main() -> int:
 
     # 5. Compile resources + link base APK with aapt2
     run([str(bt_tool(bt, "aapt2")), "compile", "--dir", str(ANDROID_DIR / "res"), "-o", str(stage / "res.zip")])
+    # 6. Compile Java -> DEX (include aapt2-generated R.java)
+    r_dir = stage / "r_src"
+    r_dir.mkdir(parents=True, exist_ok=True)
     run([
         str(bt_tool(bt, "aapt2")), "link",
         "-o", str(stage / "base.apk"),
@@ -226,23 +253,30 @@ def main() -> int:
         "--manifest", str(stage / "AndroidManifest.xml"),
         "--min-sdk-version", "29",
         "--target-sdk-version", "34",
+        "--java", str(r_dir),
         "-A", str(stage / "assets"),
         "-R", str(stage / "res.zip"),
         "--auto-add-overlay",
     ])
 
-    # 6. Compile Java -> DEX
     java_sources = sorted(str(p) for p in (ANDROID_DIR / "java").rglob("*.java"))
+    java_sources += sorted(str(p) for p in r_dir.rglob("*.java"))
     run([
         "javac", "--release", "11", "-Xlint:-options", "-encoding", "UTF-8",
         "-classpath", str(jar), "-d", str(stage / "classes"),
         *java_sources,
     ])
-    class_files = sorted(str(p) for p in (stage / "classes").rglob("*.class"))
+    # Package compiled .class files into a single jar so d8.bat on Windows
+    # never hits cmd.exe's 8191-character command line limit.
+    classes_dir = stage / "classes"
+    classes_jar = stage / "classes.jar"
+    with zipfile.ZipFile(classes_jar, "w", zipfile.ZIP_STORED) as zj:
+        for cf in sorted(classes_dir.rglob("*.class")):
+            zj.write(cf, cf.relative_to(classes_dir).as_posix())
     run([
         str(bt_tool(bt, "d8")), "--release", "--min-api", "29",
         "--lib", str(jar), "--output", str(stage / "dex"),
-        *class_files,
+        str(classes_jar),
     ])
 
     # 7. Assemble cleanly aligned ZIP -> zipalign -> apksigner

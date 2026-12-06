@@ -18,34 +18,47 @@ from dra_i18n import detect_default_lang
 ROOT = Path(__file__).resolve().parents[1]
 
 DEFAULTS: Dict[str, object] = {
-    "language": "",            # auto-detected on first load
-    "region": "jp",            # "jp" or "us"
-    "disc_path": "",           # path to user's original disc (.cue/.bin/.iso/.pbp)
-    "renderer": "vulkan",      # "vulkan" | "opengl" | "software"
-    "supersample": 2.0,        # 1.0 | 2.0 | 3.0 | 4.0
-    "aspect_ratio": "4:3",     # "4:3" | "16:9" | "21:9"
-    "vsync": "on",             # "on" | "off" | "adaptive" | "vrr"
+    "language": "",                  # auto-detected on first load
+    "region": "jp",                  # "jp" or "us"
+    "disc_path": "",                 # path to user's original disc (.cue/.bin/.iso/.pbp)
+    "renderer": "opengl",            # "opengl" | "vulkan" | "software" (OpenGL supports CRT/Scanlines/FXAA)
+    "supersample": 2.0,              # 1.0 | 2.0 | 3.0 | 4.0
+    "aspect_ratio": "4:3",           # "4:3" | "16:9" | "21:9"
+    "vsync": "on",                   # "on" | "off" | "adaptive" | "vrr"
     "texture_filtering": "nearest",  # "nearest" | "bilinear" | "xbr"
     "anisotropic_filtering": 4,      # 1 | 2 | 4 | 8 | 16
+    "antialiasing_mode": "off",      # "off" | "fxaa" | "fxaa_hq"
     "crt_filter": "raw",             # "raw" | "crt" | "composite" | "trinitron"
+    "scanlines": False,              # CRT scanlines overlay (OpenGL)
+    "scanline_strength": 0.45,       # 0.25 | 0.45 | 0.65 | 0.85
     "window_width": 1280,            # 960 | 1280 | 1600 | 1920 | 2560
     "geometry_correction": False,    # PGXP geometry correction
     "perspective_texturing": False,  # PGXP perspective texturing
+    "pgxp_depth_buffer": False,      # PGXP Z-buffer depth correction
+    "pgxp_color_correction": False,  # PGXP perspective color interpolation
     "audio_buffer_ms": 200,          # 120 | 180 | 200 | 220 | 260
-    "controller_mode": "digital",    # "digital" | "analog"
+    "controller_mode": "analog",     # "analog" (DualShock + rumble) | "digital"
+    "deadzone": 3277,                # raw SDL axis deadzone (3277 ~ 10%)
+    "rumble": True,                  # DualShock vibration motors
+    "rumble_strength": 100,          # 25 | 50 | 75 | 100 (%)
+    "skip_launcher": False,          # Auto-launch when already built
 }
 
 CHOICES: Dict[str, List[object]] = {
-    "renderer": ["vulkan", "opengl", "software"],
+    "renderer": ["opengl", "vulkan", "software"],
     "supersample": [1.0, 2.0, 3.0, 4.0],
     "aspect_ratio": ["4:3", "16:9", "21:9"],
     "vsync": ["on", "off", "adaptive", "vrr"],
     "texture_filtering": ["nearest", "bilinear", "xbr"],
     "anisotropic_filtering": [1, 2, 4, 8, 16],
+    "antialiasing_mode": ["off", "fxaa", "fxaa_hq"],
     "crt_filter": ["raw", "crt", "composite", "trinitron"],
+    "scanline_strength": [0.25, 0.45, 0.65, 0.85],
     "window_width": [960, 1280, 1600, 1920, 2560],
     "audio_buffer_ms": [120, 180, 200, 220, 260],
-    "controller_mode": ["digital", "analog"],
+    "controller_mode": ["analog", "digital"],
+    "deadzone": [1638, 3277, 4915, 6553, 8192],
+    "rumble_strength": [25, 50, 75, 100],
     "language": ["en", "zh", "ja"],
 }
 
@@ -105,17 +118,23 @@ def render_game_toml(
     vals = {
         "disc_cue": disc_cue_rel.replace("\\", "/"),
         "audio_buffer_ms": int(cfg.get("audio_buffer_ms", 200)),
-        "renderer": str(cfg.get("renderer", "vulkan")),
+        "renderer": str(cfg.get("renderer", "opengl")),
         "aspect_ratio": str(cfg.get("aspect_ratio", "4:3")),
         "supersample": f"{float(cfg.get('supersample', 2.0)):.1f}",
         "texture_filtering": str(cfg.get("texture_filtering", "nearest")),
         "anisotropic_filtering": int(cfg.get("anisotropic_filtering", 4)),
+        "antialiasing_mode": str(cfg.get("antialiasing_mode", "off")),
         "crt_filter": str(cfg.get("crt_filter", "raw")),
+        "scanlines": "true" if cfg.get("scanlines") else "false",
+        "scanline_strength": f"{float(cfg.get('scanline_strength', 0.45)):.2f}",
         "window_width": int(cfg.get("window_width", 1280)),
         "vsync": str(cfg.get("vsync", "on")),
         "geometry_correction": "true" if cfg.get("geometry_correction") else "false",
         "perspective_texturing": "true" if cfg.get("perspective_texturing") else "false",
-        "controller_mode": str(cfg.get("controller_mode", "digital")),
+        "pgxp_depth_buffer": "true" if cfg.get("pgxp_depth_buffer") else "false",
+        "pgxp_color_correction": "true" if cfg.get("pgxp_color_correction") else "false",
+        "controller_mode": str(cfg.get("controller_mode", "analog")),
+        "deadzone": int(cfg.get("deadzone", 3277)),
     }
     out = tpl
     for k, v in vals.items():

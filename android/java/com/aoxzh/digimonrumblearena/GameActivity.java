@@ -1,5 +1,6 @@
 package com.aoxzh.digimonrumblearena;
 
+import android.content.SharedPreferences;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
@@ -17,20 +18,19 @@ import java.io.File;
  * Native SDL3 + Vulkan game activity. Loads libdraloader.so first so a
  * zero-game-data release APK can dlopen the player's on-device built
  * libDigimonRumbleArena.so (or fall back to the APK library in dev builds),
- * and hosts VirtualPadView over the SDL surface.
+ * mounts CrtOverlayView directly above the Vulkan surface, and hosts
+ * VirtualPadView with live CRT/rumble settings on top.
  */
 public class GameActivity extends SDLActivity {
     static {
         System.loadLibrary("draloader");
     }
 
-    private static native String nativePrepareAndLoad(String runtimeDir, String libPath);
+    private static native String nativePrepareAndLoad(
+            String runtimeDir, String libPath, boolean rumbleOn, int rumbleStrength);
 
     @Override
     protected String[] getLibraries() {
-        /* libDigimonRumbleArena.so is already loaded via dlopen(RTLD_GLOBAL)
-         * by libdraloader.so; return draloader so SDLActivity completes its
-         * normal init without requiring a game .so inside the APK. */
         File bundled = new File(getApplicationInfo().nativeLibraryDir, "libDigimonRumbleArena.so");
         if (bundled.isFile()) {
             return new String[]{ "DigimonRumbleArena" };
@@ -40,24 +40,50 @@ public class GameActivity extends SDLActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        SharedPreferences sp = getSharedPreferences("dra_launcher", MODE_PRIVATE);
         String rt = getIntent().getStringExtra("runtime_dir");
         String lp = getIntent().getStringExtra("game_lib");
-        if (rt == null) rt = new File(getFilesDir(), "runtime").getAbsolutePath();
+        if (rt == null) {
+            File base = getExternalFilesDir(null);
+            if (base == null) base = getFilesDir();
+            rt = new File(base, "runtime").getAbsolutePath();
+        }
         if (lp == null) lp = new File(new File(getFilesDir(), "game"), "libDigimonRumbleArena.so").getAbsolutePath();
 
-        String err = nativePrepareAndLoad(rt, lp);
+        boolean rumbleOn = sp.getBoolean("rumble", true);
+        int rumblePct = 100;
+        try {
+            rumblePct = Integer.parseInt(sp.getString("rumble_strength", "100"));
+        } catch (Exception ignored) {}
+
+        String err = nativePrepareAndLoad(rt, lp, rumbleOn, rumblePct);
         if (err != null && !err.isEmpty()) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show();
             finish();
             return;
         }
         super.onCreate(savedInstanceState);
+
+        final String crtFilter = sp.getString("crt_filter", "raw");
+        final boolean scanlines = sp.getBoolean("scanlines", false);
+        float scanStr = 0.45f;
+        try {
+            scanStr = Float.parseFloat(sp.getString("scanline_strength", "0.45"));
+        } catch (Exception ignored) {}
+        final float finalScanStr = scanStr;
+
         runOnUiThread(() -> {
             if (mLayout == null) return;
             ViewGroup.LayoutParams vl = new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT);
-            mLayout.addView(new VirtualPadView(GameActivity.this), vl);
+            CrtOverlayView crt = new CrtOverlayView(GameActivity.this);
+            crt.configure(crtFilter, scanlines, finalScanStr);
+            mLayout.addView(crt, vl);
+
+            VirtualPadView vpad = new VirtualPadView(GameActivity.this);
+            vpad.attachCrtOverlay(crt);
+            mLayout.addView(vpad, vl);
         });
     }
 

@@ -27,6 +27,12 @@ The PlayStation 1 MIPS R3000A boot executable **and all 13 `A.VFS` code overlays
   <img src="docs/images/gameplay-battle.png" width="49%" alt="Digimon Rumble Arena Recomp — native pure-framebuffer capture of 3D Waterfall Cavern battle (Agumon vs Patamon)">
 </p>
 
+<p align="center">
+  <img src="docs/images/android-launcher.png" width="32%" alt="Android ARM64 Launcher with D-Ark icon and full video/CRT/rumble settings">
+  <img src="docs/images/android-battle-crt.png" width="32%" alt="Live 3D battle on Android Vulkan with Sony Trinitron CRT filter, scanlines, and foldable VirtualPadView">
+  <img src="docs/images/android-quick-settings.png" width="32%" alt="In-game Quick Settings overlay toggling CRT Filter, Scanlines, and DualShock Game Rumble live">
+</p>
+
 ---
 
 ## Why This Port
@@ -35,8 +41,8 @@ The PlayStation 1 MIPS R3000A boot executable **and all 13 `A.VFS` code overlays
 |---|---|
 | **100% Static AOT Coverage (Boot EXE + All 13 Overlays)** | Extracts and inflates all 13 `ZP00`+zlib overlays from `A.VFS` (`movie.bin`, `title.bin`, `game.bin`, `st00`–`st09`, ~726 KB) and statically links them alongside the boot EXE (`2,163` boot functions + `26,651` JP / `26,516` US overlay function identities, `0` unsupported instructions). |
 | **Dual-Region Out of the Box** | Auto-detects and verifies both **USA `SLUS-01404`** (*Digimon Rumble Arena*) and **Japan `SLPS-03357`** (*Digimon Tamers: Battle Evolution*) from `.bin/.cue`, `.iso`, or unencrypted `.pbp`. |
-| **Native Desktop & Android Launchers** | Gamepad-navigable desktop launcher (Windows, Linux, Steam Deck) in English / 简体中文 / 日本語 + Material dark Android launcher with a customizable on-screen virtual controller (`VirtualPadView`) and USB **Send to Phone** push. |
-| **Modern Enhancements** | Vulkan & OpenGL rendering, 1x–4x internal resolution scaling, 4:3 / 16:9 / 21:9 aspect ratios, anisotropic filtering, optional PGXP geometry correction, CRT/Trinitron shaders, Steam Deck HIDAPI auto-bind, and 59.94 Hz pacing on 120 Hz+ panels. |
+| **Native Desktop & Android Launchers** | Gamepad-navigable desktop launcher (Windows, Linux, Steam Deck) in English / 简体中文 / 日本語 with quick Saves/Keybinds shortcuts & auto-launch + Android launcher with foldable-ready virtual controller (`VirtualPadView`, L1/R1/L2/R2, live quick settings) and USB/ADB **Send to Phone** push. |
+| **Modern Enhancements, CRT & DualShock Rumble** | OpenGL & Vulkan rendering, 1x–4x internal resolution scaling, 4:3 / 16:9 / 21:9 aspect ratios, FXAA / FXAA HQ, anisotropic filtering, PGXP geometry & depth correction, **CRT / Trinitron / Composite filters + adjustable Scanlines** (native OpenGL shaders on Desktop + zero-readback `CrtOverlayView` on Android Vulkan), **DualShock vibration & Android linear-motor rumble bridge** with adjustable strength, stick deadzone, and 59.94 Hz pacing on 120 Hz+ panels. |
 | **Zero Game Data / Clean Legal Posture** | The repository and CI releases ship **zero game binaries, zero generated C, zero disc images, and zero retail BIOS files**. Everything is generated locally on your device from your own copy. |
 
 ---
@@ -91,7 +97,7 @@ See [docs/BUILD.md](docs/BUILD.md) for platform prerequisites, [docs/OVERLAYS.md
 
 1. Install the zero-game-data launcher APK from Releases, **or** connect your phone via USB (with USB Debugging enabled) and click **Send to Phone (Android)** inside the desktop launcher (`python3 tools/dra_setup.py phone --disc <your-disc>`).
 2. The desktop helper compiles your disc's boot EXE + all 13 overlays into native ARM64 (`libDigimonRumbleArena.so`) with our Vulkan command-buffer recycling, persistent textured pass, and Cortex-A55 link optimizations, builds your personal APK locally, and installs it over ADB.
-3. On Android, connect any Bluetooth/USB controller or use the built-in translucent touch gamepad (`VirtualPadView` — supports opacity, scale, haptics, D-Pad/left-stick toggle, and auto-hides when a physical controller connects).
+3. On Android, connect any Bluetooth/USB controller or use the built-in foldable-aware translucent touch gamepad (`VirtualPadView` — adapts cleanly to standard phones & Galaxy Z Fold inner screens, includes L1/R1/L2/R2, live CRT/Scanlines & real-time DualShock phone rumble, opacity/scale sliders, D-Pad/left-stick toggle, and auto-hides when a physical controller connects).
 
 ---
 

@@ -1,0 +1,55 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aoxzh <aoxzh@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 18:30:00 +0900
+Subject: [PATCH 7/7] feat(runtime): rumble toggle/strength scaling and Android haptic bridge
+
+Honors DRA_RUMBLE (0/1) and DRA_RUMBLE_STRENGTH (0..100) in update_controller_rumble()
+for SDL controllers and forwards port 0 motor state to Android via psx_virtual_pad_set_rumble().
+---
+ runtime/src/main.cpp | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+
+diff --git a/runtime/src/main.cpp b/runtime/src/main.cpp
+index 2b736152..0abfa7bb 100644
+--- a/runtime/src/main.cpp
++++ b/runtime/src/main.cpp
+@@ -5298,12 +5298,35 @@ static void update_controller_rumble(void) {
+         const char* e = std::getenv("PSX_RUMBLE_TRACE");
+         return e && e[0] && e[0] != '0';
+     }();
++    static const bool rumble_enabled = [] {
++        const char* e = std::getenv("DRA_RUMBLE");
++        return !(e && e[0] == '0' && e[1] == '\0');
++    }();
++    static const int rumble_pct = [] {
++        const char* e = std::getenv("DRA_RUMBLE_STRENGTH");
++        if (!e || !e[0]) return 100;
++        int v = std::atoi(e);
++        if (v < 0) v = 0;
++        if (v > 100) v = 100;
++        return v;
++    }();
+     ++g_rumble_vblank;
+     for (int s = 0; s < PSX_MAX_PLAYERS; s++) {
+         PlayerInput& p = g_players[s];
+         uint8_t small = 0, large = 0;
+-        sio_get_pad_rumble(s, &small, &large);
+-        psx_host_rumble_merge(&g_mod_rumble[s], g_rumble_vblank, &small, &large);
++        if (rumble_enabled && rumble_pct > 0) {
++            sio_get_pad_rumble(s, &small, &large);
++            psx_host_rumble_merge(&g_mod_rumble[s], g_rumble_vblank, &small, &large);
++            if (rumble_pct < 100) {
++                large = (uint8_t)(((unsigned)large * (unsigned)rumble_pct) / 100u);
++                if (small && rumble_pct < 25) small = 0;
++            }
++        }
++#ifdef __ANDROID__
++        if (s == 0) {
++            psx_virtual_pad_set_rumble(small, large);
++        }
++#endif
+         if (!p.handle) {
+             if (trace && (!p.rumble_known || p.rumble_small != small ||
+                           p.rumble_large != large))
+-- 
+2.47.0

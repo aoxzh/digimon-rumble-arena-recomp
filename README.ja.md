@@ -19,16 +19,22 @@
   <img src="docs/images/gameplay-battle.png" width="49%" alt="Digimon Rumble Arena Recomp — ネイティブフレームバッファ（3D バトル画面：アグモン vs パタモン）">
 </p>
 
+<p align="center">
+  <img src="docs/images/android-launcher.png" width="32%" alt="Android ARM64 ランチャー（D-Ark アイコン＆映像・CRT・振動設定）">
+  <img src="docs/images/android-battle-crt.png" width="32%" alt="Android 折りたたみ端末 Vulkan 2x 実機 3D バトル（Trinitron CRT フィルター＋走査線＋仮想パッド）">
+  <img src="docs/images/android-quick-settings.png" width="32%" alt="ゲーム内クイック設定（CRT・走査線・DualShock 振動リアルタイム切替）">
+</p>
+
 ---
 
 ## 主な特徴
 
 - **全 13 オーバーレイを含む 100% 静的 AOT カバレッジ**：`A.VFS` (`VFS2`/`ZP00`+zlib) から全 13 オーバーレイを自動展開し静的リンク（日本版ブート EXE 2,163 関数 + オーバーレイ 26,651 関数エントリ / 北米版 26,516 関数エントリ、未対応命令 0）。
 - **日本版 (`SLPS-03357`)・北米版 (`SLUS-01404`) 両対応**：SHA-1 検証付きの自動判別。`.bin/.cue`、`.iso`、非暗号化 `.pbp` をそのまま読み込み可能。
-- **デスクトップ＆Android ランチャー**：
-  - コントローラー操作対応のデスクトップランチャー（英語・中国語・日本語）、Steam Deck Game Mode (`--play`) ショートカット生成、USB 経由での **Android 端末へ送信** 機能を搭載。
-  - Android ランチャー＆カスタマイズ可能な仮想タッチパッド（透過度・サイズ・振動・スティック切替・物理コントローラー接続時の自動非表示）。
-- **ネイティブ高画質・最適化**：Vulkan / OpenGL、1x–4x 内部解像度スケール、4:3 / 16:9 / 21:9、異方性フィルタリング、PGXP、CRT フィルター、120Hz 環境での 59.94Hz ペーシング、Android Vulkan コマンドバッファ再利用最適化。
+- **デスクトップ＆Android ランチャー（折りたたみスマホ対応）**：
+  - コントローラー操作対応のデスクトップランチャー（英語・中国語・日本語）、セーブ/キー設定フォルダ直開き、次回自動起動、Steam Deck Game Mode (`--play`) ショートカット生成、USB/ADB 経由での **Android 端末へ送信** 機能を搭載。
+  - Android ランチャー＆折りたたみ大画面（Galaxy Z Fold など）対応の仮想パッド（L1/R1/L2/R2、透過度・サイズ・ゲーム振動・CRT/走査線リアルタイム切替・スティック切替・物理コントローラー接続時の自動非表示）。
+- **ネイティブ高画質・CRT フィルター・DualShock 振動**：OpenGL / Vulkan、1x–4x 内部解像度スケール、4:3 / 16:9 / 21:9、FXAA / FXAA HQ、異方性フィルタリング、PGXP ジオメトリ＆深度補正、**CRT / Trinitron / Composite フィルター＆走査線**（デスクトップ OpenGL シェーダー + Android Vulkan 向け軽量 `CrtOverlayView`）、**DualShock 振動＆Android ハプティクス連携**（強度 25%–100% 調整・デッドゾーン設定）、120Hz 環境での 59.94Hz ペーシング。
 
 ---
 

@@ -15,7 +15,7 @@ new file mode 100644
 index 00000000..544e8e02
 --- /dev/null
 +++ b/runtime/include/psx_virtual_pad.h
-@@ -0,0 +1,66 @@
+@@ -0,0 +1,72 @@
 +/*
 + * psx_virtual_pad.h — Android on-screen (virtual) gamepad feed. The Java
 + * overlay publishes pressed state through the JNI glue in
@@ -65,6 +65,8 @@ index 00000000..544e8e02
 +void psx_virtual_pad_set_live(int live);
 +bool psx_virtual_pad_active(void);
 +bool psx_virtual_pad_poll(PsxVirtualPad* out, int consume);
++void psx_virtual_pad_set_rumble(uint8_t small_motor, uint8_t large_motor);
++uint32_t psx_virtual_pad_get_rumble(void);
 +#else
 +static inline void psx_virtual_pad_submit(uint16_t buttons, int lx, int ly, int stick_active) {
 +    (void)buttons; (void)lx; (void)ly; (void)stick_active;
@@ -75,6 +77,10 @@ index 00000000..544e8e02
 +    (void)out; (void)consume;
 +    return false;
 +}
++static inline void psx_virtual_pad_set_rumble(uint8_t small_motor, uint8_t large_motor) {
++    (void)small_motor; (void)large_motor;
++}
++static inline uint32_t psx_virtual_pad_get_rumble(void) { return 0; }
 +#endif
 +
 +#ifdef __cplusplus

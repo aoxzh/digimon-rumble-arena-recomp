@@ -47,6 +47,7 @@ from dra_setup import (
     create_shortcut,
     game_binary_path,
     play_game,
+    runtime_dir,
 )
 
 # Palette: Digital World deep slate + cyber cyan + evolution amber
@@ -144,15 +145,17 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
             self.icon_img = None
 
             self.root.title(self.t("app_title"))
-            self.root.geometry("980x620")
-            self.root.minsize(860, 540)
+            self.root.geometry("1040x680")
+            self.root.minsize(920, 600)
             self.root.configure(bg=BG_MAIN)
 
+            self.header_icon = None
             icon_png = ROOT / "tools" / "launcher_assets" / "icon.png"
             if icon_png.is_file():
                 try:
                     self.icon_img = tk.PhotoImage(file=str(icon_png))
                     self.root.iconphoto(True, self.icon_img)
+                    self.header_icon = self.icon_img.subsample(5, 5)
                 except Exception:
                     pass
 
@@ -223,16 +226,21 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
             left = tk.Frame(top, bg=BG_MAIN)
             left.pack(side="left", fill="x", expand=True)
 
+            if self.header_icon is not None:
+                tk.Label(left, image=self.header_icon, bg=BG_MAIN).pack(side="left", padx=(0, 12))
+
+            titles = tk.Frame(left, bg=BG_MAIN)
+            titles.pack(side="left", fill="x", expand=True)
             tk.Label(
-                left,
+                titles,
                 text=self.t("app_title"),
                 bg=BG_MAIN,
                 fg=FG_PRIMARY,
-                font=("Segoe UI", 22, "bold"),
+                font=("Segoe UI", 21, "bold"),
                 anchor="w",
             ).pack(anchor="w")
             tk.Label(
-                left,
+                titles,
                 text=self.t("subtitle"),
                 bg=BG_MAIN,
                 fg=ACCENT_CYAN,
@@ -380,13 +388,21 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
             ).pack(fill="x", padx=20, pady=(20, 12))
 
             # Build & active settings summary
+            crt_summary = str(self.cfg.get("crt_filter", "raw"))
+            if self.cfg.get("scanlines"):
+                crt_summary += f" + scanlines ({int(float(self.cfg.get('scanline_strength', 0.45)) * 100)}%)"
+            rumble_summary = (
+                f"ON ({self.cfg.get('rumble_strength', 100)}%)"
+                if self.cfg.get("rumble", True)
+                else "OFF"
+            )
             summary_rows = [
                 (self.t("lbl_region"), (meta or {}).get("game_id", str(self.cfg.get("region", "jp")).upper())),
-                (self.t("lbl_renderer"), f"{self.cfg.get('renderer')} · {self.cfg.get('supersample')}x · {self.cfg.get('aspect_ratio')}"),
-                (self.t("lbl_vsync"), str(self.cfg.get("vsync"))),
-                (self.t("lbl_tex"), f"{self.cfg.get('texture_filtering')} · AF {self.cfg.get('anisotropic_filtering')}x"),
+                (self.t("lbl_renderer"), f"{self.cfg.get('renderer')} · {self.cfg.get('supersample')}x · {self.cfg.get('aspect_ratio')} · {self.cfg.get('antialiasing_mode', 'off')}"),
+                (self.t("lbl_crt"), crt_summary),
+                (self.t("lbl_tex"), f"{self.cfg.get('texture_filtering')} · AF {self.cfg.get('anisotropic_filtering')}x · V-Sync {self.cfg.get('vsync')}"),
+                (self.t("lbl_ctrl"), f"{self.cfg.get('controller_mode')} · Rumble {rumble_summary}"),
                 (self.t("lbl_audio_buf"), f"{self.cfg.get('audio_buffer_ms')} ms"),
-                (self.t("lbl_ctrl"), str(self.cfg.get("controller_mode"))),
             ]
             if meta and meta.get("overlay_count"):
                 summary_rows.append(
@@ -397,6 +413,34 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
                 row.pack(fill="x", padx=20, pady=4)
                 tk.Label(row, text=k, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10), width=20, anchor="w").pack(side="left")
                 tk.Label(row, text=str(v), bg=BG_CARD, fg=FG_PRIMARY, font=("Segoe UI", 10, "bold"), anchor="w").pack(side="left")
+
+            # Quick folder shortcuts (Saves & Keybinds / Runtime)
+            qbar = tk.Frame(col_r, bg=BG_CARD)
+            qbar.pack(fill="x", padx=20, pady=(14, 4))
+            tk.Button(
+                qbar,
+                text=self.t("btn_open_saves"),
+                command=lambda: self._open_folder(runtime_dir(d) / "saves"),
+                bg=BG_CARD_HI,
+                fg=ACCENT_CYAN,
+                relief="flat",
+                padx=12,
+                pady=6,
+                font=("Segoe UI", 9),
+                cursor="hand2",
+            ).pack(side="left", padx=(0, 8))
+            tk.Button(
+                qbar,
+                text=self.t("btn_open_config"),
+                command=lambda: self._open_folder(runtime_dir(d)),
+                bg=BG_CARD_HI,
+                fg=FG_PRIMARY,
+                relief="flat",
+                padx=12,
+                pady=6,
+                font=("Segoe UI", 9),
+                cursor="hand2",
+            ).pack(side="left")
 
             # Gamepad footer bar
             self.pad_label = tk.Label(
@@ -515,18 +559,27 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
                 ("vsync", self.t("lbl_vsync"), "choice"),
                 ("texture_filtering", self.t("lbl_tex"), "choice"),
                 ("anisotropic_filtering", self.t("lbl_af"), "choice"),
+                ("antialiasing_mode", self.t("lbl_aa"), "choice"),
                 ("crt_filter", self.t("lbl_crt"), "choice"),
+                ("scanlines", self.t("lbl_scanlines"), "bool"),
+                ("scanline_strength", self.t("lbl_scanline_str"), "choice"),
                 ("window_width", self.t("lbl_width"), "choice"),
-                ("audio_buffer_ms", self.t("lbl_audio_buf"), "choice"),
-                ("controller_mode", self.t("lbl_ctrl"), "choice"),
                 ("geometry_correction", self.t("lbl_pgxp"), "bool"),
+                ("pgxp_depth_buffer", self.t("lbl_pgxp_depth"), "bool"),
+                ("controller_mode", self.t("lbl_ctrl"), "choice"),
+                ("deadzone", self.t("lbl_deadzone"), "choice"),
+                ("rumble", self.t("lbl_rumble"), "bool"),
+                ("rumble_strength", self.t("lbl_rumble_str"), "choice"),
+                ("audio_buffer_ms", self.t("lbl_audio_buf"), "choice"),
+                ("skip_launcher", self.t("lbl_skip_launcher"), "bool"),
             ]
 
+            rows_per_col = 10
             for idx, (key, label, kind) in enumerate(fields):
-                r = idx % 6
-                c = (idx // 6) * 2
-                tk.Label(grid, text=label, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 10), anchor="w").grid(
-                    row=r, column=c, sticky="w", padx=(0, 10), pady=7
+                r = idx % rows_per_col
+                c = (idx // rows_per_col) * 2
+                tk.Label(grid, text=label, bg=BG_CARD, fg=FG_MUTED, font=("Segoe UI", 9), anchor="w").grid(
+                    row=r, column=c, sticky="w", padx=(0, 10), pady=4
                 )
                 if kind == "bool":
                     v = tk.BooleanVar(value=bool(self.cfg.get(key, False)))
@@ -534,26 +587,38 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
                     tk.Checkbutton(
                         grid, variable=v, bg=BG_CARD, fg=FG_PRIMARY, selectcolor=BG_INPUT,
                         activebackground=BG_CARD, cursor="hand2",
-                    ).grid(row=r, column=c + 1, sticky="w", padx=(0, 28), pady=7)
+                    ).grid(row=r, column=c + 1, sticky="w", padx=(0, 28), pady=4)
                 else:
                     opts = [str(x) for x in CHOICES[key]]
                     v = tk.StringVar(value=str(self.cfg.get(key, DEFAULTS[key])))
                     self.setting_vars[key] = v
                     om = tk.OptionMenu(grid, v, *opts)
-                    om.configure(bg=BG_INPUT, fg=FG_PRIMARY, activebackground=BG_CARD_HI, activeforeground=ACCENT_CYAN, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=14)
+                    om.configure(bg=BG_INPUT, fg=FG_PRIMARY, activebackground=BG_CARD_HI, activeforeground=ACCENT_CYAN, relief="flat", highlightthickness=1, highlightbackground=BORDER, width=13, font=("Segoe UI", 9))
                     om["menu"].configure(bg=BG_INPUT, fg=FG_PRIMARY)
-                    om.grid(row=r, column=c + 1, sticky="w", padx=(0, 28), pady=7)
+                    om.grid(row=r, column=c + 1, sticky="w", padx=(0, 28), pady=4)
+
+            tk.Label(
+                card,
+                text=self.t("crt_gl_hint"),
+                bg=BG_CARD,
+                fg=ACCENT_CYAN,
+                font=("Segoe UI", 9),
+                anchor="w",
+            ).pack(fill="x", padx=22, pady=(0, 4))
 
             def do_save() -> None:
                 for key, var in self.setting_vars.items():
                     raw = var.get()
-                    if key in ("anisotropic_filtering", "window_width", "audio_buffer_ms"):
+                    if key in ("anisotropic_filtering", "window_width", "audio_buffer_ms", "deadzone", "rumble_strength"):
                         self.cfg[key] = int(float(raw))
-                    elif key == "supersample":
+                    elif key in ("supersample", "scanline_strength"):
                         self.cfg[key] = float(raw)
                     elif key == "geometry_correction":
                         self.cfg[key] = bool(raw)
                         self.cfg["perspective_texturing"] = bool(raw)
+                        self.cfg["pgxp_color_correction"] = bool(raw)
+                    elif key in ("scanlines", "pgxp_depth_buffer", "rumble", "skip_launcher"):
+                        self.cfg[key] = bool(raw)
                     else:
                         self.cfg[key] = raw
                 save_config(self.cfg, d)
@@ -635,6 +700,15 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
             p = create_bug_report(d)
             messagebox.showinfo(self.t("app_title"), self.t("report_ok", path=p))
 
+        def _open_folder(self, folder: Path) -> None:
+            folder.mkdir(parents=True, exist_ok=True)
+            if os.name == "nt":
+                os.startfile(str(folder))  # type: ignore[attr-defined]
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(folder)])
+            else:
+                subprocess.Popen(["xdg-open", str(folder)])
+
         def toggle_log(self) -> None:
             if self.log_visible:
                 self.log_frame.pack_forget()
@@ -714,13 +788,14 @@ def launch_gui(data_dir: Optional[Path] = None) -> int:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--play", action="store_true", help="Launch the game directly (Steam Deck Game Mode)")
+    ap.add_argument("--launcher", action="store_true", help="Force opening the launcher UI even if skip_launcher is enabled")
     ap.add_argument("--data-dir", type=Path, default=None)
     args, rest = ap.parse_known_args()
 
-    if args.play:
-        d = args.data_dir or user_data_dir()
-        if game_binary_path(d).is_file():
-            return play_game(data_dir=d, extra_args=rest)
+    d = args.data_dir or user_data_dir()
+    cfg = load_config(d)
+    if (args.play or (cfg.get("skip_launcher") and not args.launcher)) and game_binary_path(d).is_file():
+        return play_game(data_dir=d, extra_args=rest)
     return launch_gui(data_dir=args.data_dir)
 
 

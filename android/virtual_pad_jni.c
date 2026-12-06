@@ -17,6 +17,18 @@
 static uint64_t g_vp_word;
 static uint32_t g_vp_btn_latch;
 static uint32_t g_vp_stick_latch;
+static uint32_t g_vp_rumble_packed; /* low 8 bits = small motor, bits 8..15 = large motor */
+
+void psx_virtual_pad_set_rumble(uint8_t small_motor, uint8_t large_motor)
+{
+    uint32_t v = (uint32_t)small_motor | ((uint32_t)large_motor << 8);
+    __atomic_store_n(&g_vp_rumble_packed, v, __ATOMIC_RELAXED);
+}
+
+uint32_t psx_virtual_pad_get_rumble(void)
+{
+    return __atomic_load_n(&g_vp_rumble_packed, __ATOMIC_RELAXED);
+}
 
 #define VP_BUTTONS_MASK 0xFFFFull
 #define VP_LX_SHIFT     16
@@ -105,4 +117,12 @@ Java_com_aoxzh_digimonrumblearena_VirtualPadView_nativeSetLive(
 {
     (void)env; (void)clazz;
     psx_virtual_pad_set_live(live != JNI_FALSE);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_aoxzh_digimonrumblearena_VirtualPadView_nativePollRumble(
+    JNIEnv* env, jclass clazz)
+{
+    (void)env; (void)clazz;
+    return (jint)psx_virtual_pad_get_rumble();
 }

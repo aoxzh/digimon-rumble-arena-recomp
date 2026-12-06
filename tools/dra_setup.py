@@ -353,6 +353,8 @@ def play_game(data_dir: Optional[Path] = None, extra_args: Optional[List[str]] =
     # Avoid AppImage host hijacking psxrecomp config dir on Linux/Steam Deck
     env.pop("APPIMAGE", None)
     env.pop("ARGV0", None)
+    env["DRA_RUMBLE"] = "1" if cfg.get("rumble", True) else "0"
+    env["DRA_RUMBLE_STRENGTH"] = str(int(cfg.get("rumble_strength", 100)))
 
     cmd = [str(exe)] + list(extra_args or [])
     say("Launching: " + " ".join(cmd))
@@ -518,8 +520,22 @@ def push_to_phone(disc_input: Path, data_dir: Optional[Path] = None, adb_serial:
         "--out", str(out_apk),
     ])
     run(adb_cmd + ["install", "-r", str(out_apk)])
+
+    # Auto-stage the player's disc image (.bin + .cue) into app external files so it is ready to play immediately
+    rt_disc = runtime_dir(d) / "disc"
+    cue_src = rt_disc / region.cue_name
+    bin_src = rt_disc / region.bin_name
+    if not (cue_src.is_file() and bin_src.is_file()):
+        extract_for_build(disc_input, runtime_dir(d), write_bin_cue=True)
+    remote_disc = "/sdcard/Android/data/com.aoxzh.digimonrumblearena/files/runtime/disc"
+    run(adb_cmd + ["shell", "mkdir", "-p", remote_disc])
+    if bin_src.is_file():
+        run(adb_cmd + ["push", str(bin_src), f"{remote_disc}/{region.bin_name}"])
+    if cue_src.is_file():
+        run(adb_cmd + ["push", str(cue_src), f"{remote_disc}/{region.cue_name}"])
+
     run(adb_cmd + ["shell", "am", "start", "-n", "com.aoxzh.digimonrumblearena/.LauncherActivity"])
-    say("Installed and launched on Android device!")
+    say("Installed, disc staged, and launched on Android device!")
 
 
 def main() -> int:
@@ -539,7 +555,7 @@ def main() -> int:
 
     p_pkg = sub.add_parser("package", help="Build zero-game-data release archive")
     p_pkg.add_argument("--out", type=Path, default=ROOT / "dist")
-    p_pkg.add_argument("--version", default="v0.1.0")
+    p_pkg.add_argument("--version", default="v0.2.0")
     p_pkg.add_argument("--platform", default=("windows-x64" if is_windows() else "linux-x86_64"))
     p_pkg.add_argument("--toolset", type=Path)
 

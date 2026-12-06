@@ -10,6 +10,7 @@
 #include <android/log.h>
 #include <dlfcn.h>
 #include <jni.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 
@@ -19,17 +20,36 @@ static void *g_game_handle = NULL;
 
 JNIEXPORT jstring JNICALL
 Java_com_aoxzh_digimonrumblearena_GameActivity_nativePrepareAndLoad(
-    JNIEnv *env, jclass clazz, jstring jRuntimeDir, jstring jLibPath)
+    JNIEnv *env, jclass clazz, jstring jRuntimeDir, jstring jLibPath,
+    jboolean jRumbleOn, jint jRumbleStrength)
 {
     (void)clazz;
     const char *rt = (*env)->GetStringUTFChars(env, jRuntimeDir, NULL);
     const char *lp = (*env)->GetStringUTFChars(env, jLibPath, NULL);
     jstring result = NULL;
 
+    setenv("DRA_RUMBLE", jRumbleOn ? "1" : "0", 1);
+    char pct_buf[16];
+    int pct = (int)jRumbleStrength;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    snprintf(pct_buf, sizeof(pct_buf), "%d", pct);
+    setenv("DRA_RUMBLE_STRENGTH", pct_buf, 1);
+
     if (rt && *rt) {
         setenv("DRA_RUNTIME_DIR", rt, 1);
         setenv("PSX_DISPLAY_RING", "0", 0);
         (void)chdir(rt);
+
+        char log_path[1024];
+        snprintf(log_path, sizeof(log_path), "%s/runtime.log", rt);
+        FILE *lf = freopen(log_path, "w", stdout);
+        if (lf) {
+            setvbuf(stdout, NULL, _IONBF, 0);
+            dup2(fileno(lf), STDERR_FILENO);
+            setvbuf(stderr, NULL, _IONBF, 0);
+            __android_log_print(ANDROID_LOG_INFO, TAG, "Redirected stdout/stderr -> %s", log_path);
+        }
     }
 
     if (!g_game_handle) {

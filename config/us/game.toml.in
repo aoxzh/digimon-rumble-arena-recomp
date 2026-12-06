@@ -37,12 +37,18 @@ aspect_ratio = "{aspect_ratio}"
 supersample = {supersample}
 texture_filtering = "{texture_filtering}"
 anisotropic_filtering = {anisotropic_filtering}
+antialiasing_mode = "{antialiasing_mode}"
 crt_filter = "{crt_filter}"
+scanlines = {scanlines}
+scanline_strength = {scanline_strength}
 window_width = {window_width}
 vsync = "{vsync}"
 geometry_correction = {geometry_correction}
 perspective_texturing = {perspective_texturing}
+pgxp_depth_buffer = {pgxp_depth_buffer}
+pgxp_color_correction = {pgxp_color_correction}
 
 [controller]
 default_mode = "{controller_mode}"
+deadzone = {deadzone}
 p1_device = "auto"
