@@ -555,7 +555,7 @@ def main() -> int:
 
     p_pkg = sub.add_parser("package", help="Build zero-game-data release archive")
     p_pkg.add_argument("--out", type=Path, default=ROOT / "dist")
-    p_pkg.add_argument("--version", default="v0.2.0")
+    p_pkg.add_argument("--version", default="v0.2.1")
     p_pkg.add_argument("--platform", default=("windows-x64" if is_windows() else "linux-x86_64"))
     p_pkg.add_argument("--toolset", type=Path)
 

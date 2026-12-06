@@ -7,6 +7,7 @@
  */
 #include <stdint.h>
 #include <stdbool.h>
+#include <pthread.h>
 #include <jni.h>
 #include <android/log.h>
 
@@ -17,11 +18,17 @@
 static uint64_t g_vp_word;
 static uint32_t g_vp_btn_latch;
 static uint32_t g_vp_stick_latch;
-static uint32_t g_vp_rumble_packed; /* low 8 bits = small motor, bits 8..15 = large motor */
+static uint32_t g_vp_rumble_packed; /* low 8 bits = large motor, bits 8..15 = small motor */
+pthread_t g_dra_sdl_thread;
+int g_dra_sdl_thread_valid;
 
 void psx_virtual_pad_set_rumble(uint8_t small_motor, uint8_t large_motor)
 {
-    uint32_t v = (uint32_t)small_motor | ((uint32_t)large_motor << 8);
+    if (!__atomic_load_n(&g_dra_sdl_thread_valid, __ATOMIC_RELAXED)) {
+        g_dra_sdl_thread = pthread_self();
+        __atomic_store_n(&g_dra_sdl_thread_valid, 1, __ATOMIC_RELEASE);
+    }
+    uint32_t v = (uint32_t)large_motor | ((uint32_t)small_motor << 8);
     __atomic_store_n(&g_vp_rumble_packed, v, __ATOMIC_RELAXED);
 }
 

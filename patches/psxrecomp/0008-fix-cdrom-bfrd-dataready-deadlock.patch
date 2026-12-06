@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: aoxzh <aoxzh@users.noreply.github.com>
+Date: Sun, 6 Dec 2026 19:16:00 +0900
+Subject: [PATCH 8/8] fix(cdrom): prevent CdGetSector BFRD/DRQSTS deadlock in INT1 ISR
+
+When a pending INT1 data-ready is presented for a ring slot that was already
+drained via deliver_read_sector_without_irq's s_ring_read advance, RB_.pos
+remained at RB_.size, causing Psy-Q CdGetSector() to spin forever polling
+0x1F801800 & 0x40 (DRQSTS) while in_exception=1 (observed at match settlement
+in Digimon Rumble Arena / Battle Evolution).
+
+1. Rewind RB_.pos = 0 when present_pending_dataready() announces an exhausted slot.
+2. When BFRD=1 is written while the drive is stopped (!reading), retain access
+   to the last sector buffer instead of starving indefinitely.
+3. Add a 3M-cycle (~88 ms) fail-safe recovery in data_fifo_ready() so an ISR
+   polling BFRD/DRQSTS during XA/pause transitions can never wedge VBlank.
+---
+diff --git a/runtime/src/cdrom.c b/runtime/src/cdrom.c
+index a0ed6d2d..287663d9 100644
+--- a/runtime/src/cdrom.c
++++ b/runtime/src/cdrom.c
+@@ -187,6 +187,8 @@ static int rb_available(void) { return RB_.size > 0 && RB_.pos < RB_.size; }
+  * so that can never come back silently. Non-zero means a drain found its
+  * slot exhausted while the writer had already moved on. */
+ static uint64_t s_ring_starved;
++static uint64_t s_bfrd_wait_start_cyc;
++static uint64_t s_bfrd_deadlock_recoveries;
+ 
+ static void ring_note_starved(void) {
+     if (!rb_available() && s_ring_read != s_ring_write) s_ring_starved++;
+@@ -1869,9 +1871,52 @@ static void process_cdda_stream(uint32_t cycles) {
+     deliver_cdda_data_end();
+ }
+ 
++static void cdrom_rearm_sector_from_last(void) {
++    if (RB_.size > 0) {
++        RB_.pos = 0;
++        return;
++    }
++    int sz = (last_sector_size > 0 && last_sector_size <= SECTOR_BUFFER_SIZE)
++        ? last_sector_size
++        : ((mode_reg & 0x20u) ? WHOLE_SECTOR_SIZE : SECTOR_SIZE);
++    if (last_sector_size > 0 && last_sector_size <= SECTOR_BUFFER_SIZE) {
++        memcpy(RB_.data, last_sector_buffer, (size_t)sz);
++    } else {
++        memset(RB_.data, 0, (size_t)sz);
++    }
++    RB_.size = sz;
++    RB_.pos = 0;
++}
++
+ static int data_fifo_ready(void) {
+-    if (request_reg & CDROM_REQUEST_BFRD) ring_note_starved();
+-    return (request_reg & CDROM_REQUEST_BFRD) && rb_available();
++    if (!(request_reg & CDROM_REQUEST_BFRD)) {
++        s_bfrd_wait_start_cyc = 0;
++        return 0;
++    }
++    ring_note_starved();
++    if (rb_available()) {
++        s_bfrd_wait_start_cyc = 0;
++        return 1;
++    }
++    /* Fail-safe against permanent CdGetSector() spin-lock inside in_exc=1:
++     * if BFRD=1 stays starved for >3,000,000 PS1 cycles (~88 ms, >6x a 1x
++     * sector period) because the drive paused or only XA audio is streaming,
++     * re-expose the last sector buffer so the guest ISR can exit cleanly. */
++    if (s_bfrd_wait_start_cyc == 0) {
++        s_bfrd_wait_start_cyc = psx_cycle_count ? psx_cycle_count : 1u;
++    } else if (psx_cycle_count > s_bfrd_wait_start_cyc &&
++               (psx_cycle_count - s_bfrd_wait_start_cyc) >= 3000000ull) {
++        s_bfrd_deadlock_recoveries++;
++        s_bfrd_wait_start_cyc = 0;
++        cdrom_rearm_sector_from_last();
++        fprintf(stdout,
++                "psxrecomp: cdrom BFRD stall recovery #%llu (reading=%d mode=0x%02x irq=0x%02x lba=%d)\n",
++                (unsigned long long)s_bfrd_deadlock_recoveries,
++                reading, (unsigned)mode_reg, (unsigned)irq_flag, last_sector_lba);
++        fflush(stdout);
++        return rb_available();
++    }
++    return 0;
+ }
+ 
+ static uint64_t s_dataready_fires;  /* INT1 (data-ready) raised per streamed sector — FMV dispatch probe */
+@@ -2793,6 +2838,12 @@ static void present_pending_dataready(void) {
+     response_clear();
+     response_push(pending_dataready_stat);
+     s_ring_read = pending_dataready_slot;   /* the slot this INT1 announced */
++    if (RB_.size > 0 && RB_.pos >= RB_.size) {
++        /* If an earlier CdGetSector already drained this slot via
++         * deliver_read_sector_without_irq's s_ring_read advance, rewind it so
++         * the guest's INT1 handler never deadlocks polling DRQSTS. */
++        RB_.pos = 0;
++    }
+     set_irq(CDIRQ_DATA_READY);
+     fire_cdrom_irq();
+     cd_timing_arm_irq(timing_seq);
+@@ -2990,6 +3041,14 @@ void cdrom_write(uint32_t addr, uint32_t value) {
+             request_reg = val;
+             if (!(request_reg & CDROM_REQUEST_BFRD)) {
+                 RB_.pos = 0;
++                s_bfrd_wait_start_cyc = 0;
++            } else {
++                s_bfrd_wait_start_cyc = psx_cycle_count ? psx_cycle_count : 1u;
++                if (!reading && !rb_available() && (RB_.size > 0 || last_sector_size > 0)) {
++                    /* Drive is paused/stopped so no new sector can arrive;
++                     * keep hardware sector RAM readable for CdGetSector(). */
++                    cdrom_rearm_sector_from_last();
++                }
+             }
+         } else if (index_reg == 1) {
+             /* Controller IRQ acknowledge. irq_flag is a single numeric response

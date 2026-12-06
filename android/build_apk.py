@@ -166,7 +166,7 @@ def main() -> int:
     ap.add_argument("--mode", choices=("release", "dev-push"), default="release")
     ap.add_argument("--sdk", default=None)
     ap.add_argument("--ndk", default=None)
-    ap.add_argument("--version", default="v0.2.0")
+    ap.add_argument("--version", default="v0.2.1")
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--keystore", type=Path, default=None)
     ap.add_argument("--ks-pass", default="pass:android")
