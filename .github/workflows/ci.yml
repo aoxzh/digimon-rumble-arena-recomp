@@ -72,6 +72,9 @@ jobs:
       - name: Fetch pinned psxrecomp & apply patches
         run: python3 tools/dra_fetch_framework.py
       - name: Build prebuilt recompiler & stage Linux toolset
+        env:
+          CC: gcc
+          CXX: g++
         run: |
           python3 tools/dra_build_toolset.py --platform linux-x86_64 --out toolset
       - name: Package Linux / Steam Deck release archive

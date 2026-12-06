@@ -398,10 +398,17 @@ FORBIDDEN_PACKAGE_PREFIXES = ("generated/", "disc/", "saves/", "private/", "dist
 
 def _verify_clean_archive_member(arcname: str) -> None:
     norm = arcname.replace("\\", "/").lstrip("/")
-    # MIT OpenBIOS precompiled sources under toolset/psxrecomp/generated/OpenBIOS* are clean-room BIOS, never game code
-    is_openbios_gen = "/toolset/psxrecomp/generated/OpenBIOS" in f"/{norm}"
+    # Never allow game-generated C or disc images anywhere in the archive
+    low = norm.lower()
+    if any(tok in low for tok in ("slps_", "slus_", "overlays_static", "overlay_captures")):
+        raise RuntimeError(f"Refusing to package game-derived file: {arcname}")
+    # MIT OpenBIOS & Rabbitizer enum headers inside toolset/psxrecomp/ are clean-room third-party code
+    is_clean_toolset_gen = (
+        "/toolset/psxrecomp/generated/OpenBIOS" in f"/{norm}"
+        or "/toolset/psxrecomp/recompiler/lib/rabbitizer/" in f"/{norm}"
+    )
     for pref in FORBIDDEN_PACKAGE_PREFIXES:
-        if pref == "generated/" and is_openbios_gen:
+        if pref == "generated/" and is_clean_toolset_gen:
             continue
         if f"/{pref}" in f"/{norm}" or norm.startswith(pref):
             raise RuntimeError(f"Refusing to package game/private path: {arcname}")

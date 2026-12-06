@@ -65,8 +65,8 @@ def build_recompiler(platform_tag: str, out_dir: Path, work_dir: Path) -> None:
     is_win = platform_tag.startswith("windows")
     exe_ext = ".exe" if is_win else ""
 
-    cc = shutil.which("clang") or shutil.which("gcc")
-    cxx = shutil.which("clang++") or shutil.which("g++")
+    cc = os.environ.get("CC") or shutil.which("clang") or shutil.which("gcc")
+    cxx = os.environ.get("CXX") or shutil.which("clang++") or shutil.which("g++")
     if is_win and not cc:
         for cand in (
             Path(r"C:\ProgramData\mingw64\mingw64\bin"),
